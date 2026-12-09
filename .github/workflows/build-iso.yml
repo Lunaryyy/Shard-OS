@@ -1,0 +1,49 @@
+name: Build Shard OS ISO
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          df -h
+
+      - name: Extract shard-os.zip
+        run: |
+          python3 - <<'EOF'
+          import zipfile, pathlib
+          with zipfile.ZipFile("shard-os.zip") as z:
+              for info in z.infolist():
+                  rel = info.filename.replace("\\", "/")
+                  if rel.endswith("/"):
+                      continue
+                  dest = pathlib.Path("shard-os-src") / rel
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  dest.write_bytes(z.read(info))
+          EOF
+
+      - name: Build Shard OS Live ISO
+        run: |
+          mkdir -p out
+          docker build -t shard-os-builder ./shard-os-src
+          docker run --rm --privileged \
+            -v "${{ github.workspace }}/out:/shard-os/out" \
+            shard-os-builder
+
+      - name: Upload Shard OS ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: shard-os-iso
+          path: |
+            out/shard-os-*.iso
+            out/SHA256SUMS
+          retention-days: 14
